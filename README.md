@@ -5,8 +5,8 @@ This repository uses [Illinois Computes Research Notebooks](https://jupyter.ncsa
 1. Open a terminal on JupyterLab and clone the repository with these commands:
 
 ```bash
-git clone https://github.com/alexgonca/uiuc-transcriber.git
-git config --global --add safe.directory ~/uiuc-transcriber
+git clone https://github.com/alexgonca/uiuc-transcriber-pyannote.git
+git config --global --add safe.directory ~/uiuc-transcriber-pyannote
 ```
 
 2. Create Hugging Face access token:
