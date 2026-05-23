@@ -10,12 +10,15 @@ class _SuppressFilter(logging.Filter):
     def filter(self, record):
         return not any(p in record.getMessage() for p in self._patterns)
 logging.getLogger().addFilter(_SuppressFilter())
-print(f"memory = {int(os.environ.get('MEM_LIMIT'))/(1024**3)}GB")
-print(f"cores  = {os.environ.get('CPU_LIMIT')}")
+mem_gb = int(os.environ.get('MEM_LIMIT')) / (1024**3)
+cpu_cores = os.environ.get('CPU_LIMIT')
+print(f"memory = {mem_gb}GB")
+print(f"cores  = {cpu_cores}")
 import torch
 print("PyTorch Version:", torch.__version__)
 print("GPU Available:", torch.cuda.is_available())
 
+import time
 import yaml
 import pypandoc
 import whisperx
@@ -85,6 +88,7 @@ if not os.path.exists(audio_file):
 my_asr_options = {"initial_prompt": my_prompt, "beam_size": 10}
 
 # --- 3. TRANSCRIPTION ---
+t_start = time.time()
 print("Loading transcription model on GPU...")
 model = whisperx.load_model(
     "large-v3",
@@ -96,10 +100,12 @@ model = whisperx.load_model(
 
 print("Loading audio...")
 audio = whisperx.load_audio(audio_file)
+audio_duration = len(audio) / 16000
 
 print("Transcribing...")
 result = model.transcribe(audio, batch_size=batch_size)
 print("Transcription complete!")
+t_after_transcription = time.time()
 
 del model
 gc.collect()
@@ -111,6 +117,7 @@ model_a, metadata = whisperx.load_align_model(language_code=language_code, devic
 
 print("Aligning...")
 result = whisperx.align(result["segments"], model_a, metadata, audio, device, return_char_alignments=False)
+t_after_alignment = time.time()
 
 del model_a
 gc.collect()
@@ -125,13 +132,46 @@ diarize_segments = diarize_model(audio, min_speakers=num_speakers, max_speakers=
 
 print("Assigning speakers to text...")
 result = whisperx.assign_word_speakers(diarize_segments, result)
+t_after_diarization = time.time()
 
 # --- 6. SAVE RESULTS ---
+
+def _fmt_duration(seconds):
+    h = int(seconds // 3600)
+    m = int((seconds % 3600) // 60)
+    s = int(seconds % 60)
+    return f"{h}:{m:02d}:{s:02d}"
+
+
+def _fmt_ts(seconds):
+    h = int(seconds // 3600)
+    m = int((seconds % 3600) // 60)
+    s = seconds % 60
+    return f"{h}:{m:02d}:{s:04.1f}"
+
+
 speakers_found = sorted({seg.get("speaker", "UNKNOWN") for seg in result["segments"]})
 participants = cfg["participants"]
 
 # YAML front matter with speaker mapping
-front_matter_lines = ["---", "speakers:"]
+dur_transcription = t_after_transcription - t_start
+dur_alignment = t_after_alignment - t_after_transcription
+dur_diarization = t_after_diarization - t_after_alignment
+dur_total = t_after_diarization - t_start
+
+front_matter_lines = [
+    "---",
+    "system:",
+    f"  memory: {mem_gb:.1f}GB",
+    f"  cores: {cpu_cores}",
+    f"audio_duration: {_fmt_duration(audio_duration)}",
+    "timing:",
+    f"  transcription: {_fmt_duration(dur_transcription)}",
+    f"  alignment: {_fmt_duration(dur_alignment)}",
+    f"  diarization: {_fmt_duration(dur_diarization)}",
+    f"  total: {_fmt_duration(dur_total)}",
+    "speakers:",
+]
 for i, speaker in enumerate(speakers_found):
     guess = participants[i] if i < len(participants) else "?"
     front_matter_lines.append(f"  {speaker}: {guess}?")
@@ -148,13 +188,6 @@ for segment in result["segments"]:
         paragraphs[-1]["end"] = end
     else:
         paragraphs.append({"speaker": speaker, "text": text, "end": end})
-
-
-def _fmt_ts(seconds):
-    h = int(seconds // 3600)
-    m = int((seconds % 3600) // 60)
-    s = seconds % 60
-    return f"{h}:{m:02d}:{s:04.1f}"
 
 
 body_lines = []
