@@ -22,6 +22,16 @@ git config --global --add safe.directory ~/uiuc-transcriber-pyannote
 
 4. Open file ``settings.yml`` on JupyterLab and replace `paste-your-hugging-face-token-here` with the Hugging Face access token that you copied in step 2.
 
+# Avoiding prompt hallucination
+
+Each recording's `session.yml` includes a `prompt` field that biases Whisper's vocabulary. Whisper is prone to **echoing the prompt verbatim** into the transcript on low-confidence audio (silence, hesitation, crosstalk). The transcriber automatically strips any run of consecutive words that matches the prompt, but you can prevent most leakage at the source:
+
+- **Use keywords, not sentences.** Prefer `Falantes: Alice, Bob. Termos: hegemonia, manuscrito.` over a paragraph describing the recording. Narrative prompts with incidental facts are what get regurgitated.
+- **Don't rely on the prompt for language.** The `language:` field already pins the language; the prompt only needs vocabulary and spellings.
+- **The prompt is optional.** For clean audio you can leave it nearly empty — an empty prompt cannot leak.
+
+The strip threshold is configurable per recording via `prompt-leak-min-run` in `session.yml` (default `5`). Lower it (e.g. `4`) if short leaks slip through.
+
 # Advanced
 
 If you want to add the transcription virtual environment (venv) to Jupyter Notebook, open a terminal on JupyterLab, navigate to the folder where the venv is installed (in this example below, `whisperx_env`), and execute the following command:
